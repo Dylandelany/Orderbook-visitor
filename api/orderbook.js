@@ -1,8 +1,9 @@
 // api/orderbook.js
 
-// GANTI DENGAN USERNAME/KEY UNIK KAMU
-const NAMESPACE = 'Dylandelany';
-const KEY = 'orderbook-visits';
+// Nilai rahasia TIDAK ditulis di kode. Diisi lewat Environment Variables di Vercel.
+const WORKSPACE = process.env.COUNTERAPI_WORKSPACE || 'dylandelany';
+const KEY = process.env.COUNTERAPI_COUNTER || 'orderbook-visits';
+const API_KEY = process.env.COUNTERAPI_KEY; // JANGAN di-hardcode / di-commit
 const MAX_ROWS = 5; // Batas maksimal baris SVG
 const TIMEOUT_MS = 2500;
 
@@ -119,21 +120,40 @@ function buildSvg(rows, totalVisits) {
 </svg>`;
 }
 
-// Menggunakan CounterAPI.com
+// CounterAPI V2 (V1 sudah dimatikan 7 Agustus 2026, makanya counter nyangkut di 1)
 async function getVisitCount() {
+  if (!API_KEY) {
+    console.error('COUNTERAPI_KEY belum di-set di Environment Variables Vercel');
+    return 1;
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
   try {
-    const res = await fetch(`https://api.counterapi.dev/v1/${NAMESPACE}/${KEY}/up`, {
-      signal: controller.signal,
-    });
-    const data = await res.json();
-    if (data && typeof data.count === 'number') {
-      return data.count;
+    const res = await fetch(
+      `https://api.counterapi.dev/v2/${encodeURIComponent(WORKSPACE)}/${encodeURIComponent(KEY)}/up`,
+      {
+        signal: controller.signal,
+        headers: { Authorization: `Bearer ${API_KEY}` },
+      }
+    );
+    if (!res.ok) {
+      console.error('Counter API status:', res.status);
+      return 1;
     }
+    const json = await res.json();
+    const d = json && json.data ? json.data : json;
+    const count =
+      typeof d.up_count === 'number'
+        ? d.up_count - (d.down_count || 0)
+        : typeof d.value === 'number'
+        ? d.value
+        : d.count;
+    if (typeof count === 'number') return count;
+    console.error('Format respons tak dikenal:', JSON.stringify(json).slice(0, 200));
   } catch (e) {
-    console.error('Counter API error:', e);
+    console.error('Counter API error:', e.message);
   } finally {
     clearTimeout(timeout);
   }
